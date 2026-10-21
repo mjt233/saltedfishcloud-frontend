@@ -48,11 +48,40 @@ function copyDirSync(src: string, dest: string): void {
 }
 
 /**
+ * 解析构建产物复制到后端仓库的目标目录
+ * @param backendPath 后端仓库根目录
+ * @param extensionName 拓展名称
+ * @param backendOutputPath 相对后端仓库根目录的输出目录，未指定时使用默认目录
+ * @returns 目标目录的绝对路径
+ */
+function resolveTargetDir(backendPath: string, extensionName: string, backendOutputPath?: string): string {
+  // 未指定自定义输出位置时使用默认目录
+  if (!backendOutputPath) {
+    return path.join(backendPath, `sfc-ext/${extensionName}/src/main/assert/static`)
+  }
+
+  // 自定义输出位置必须是相对后端仓库根目录的路径
+  if (path.isAbsolute(backendOutputPath)) {
+    throw new Error(`[copy-to-backend] backendOutputPath 必须是相对后端仓库根目录的路径: ${backendOutputPath}`)
+  }
+
+  const backendRoot = path.resolve(backendPath)
+  const targetDir = path.resolve(backendRoot, backendOutputPath)
+  // 防止通过 ../ 越出后端仓库范围
+  const relativePath = path.relative(backendRoot, targetDir)
+  if (relativePath.startsWith('..') || path.isAbsolute(relativePath)) {
+    throw new Error(`[copy-to-backend] backendOutputPath 超出了后端仓库根目录范围: ${backendOutputPath}`)
+  }
+  return targetDir
+}
+
+/**
  * 创建将构建产物复制到后端仓库的 Vite 插件
  * @param extensionName 拓展名称
+ * @param backendOutputPath 相对后端仓库根目录的输出目录，未指定时使用默认目录
  * @returns Vite 插件实例
  */
-export function copyToBackendPlugin(extensionName: string): Plugin {
+export function copyToBackendPlugin(extensionName: string, backendOutputPath?: string): Plugin {
   return {
     name: 'copy-to-backend',
     closeBundle() {
@@ -64,7 +93,7 @@ export function copyToBackendPlugin(extensionName: string): Plugin {
       }
 
       const sourceDir = path.resolve(`public/ext/${extensionName}`)
-      const targetDir = path.join(backendPath, `sfc-ext/${extensionName}/src/main/assert/static`)
+      const targetDir = resolveTargetDir(backendPath, extensionName, backendOutputPath)
 
       if (!fs.existsSync(sourceDir)) {
         console.warn(`[copy-to-backend] 源目录不存在: ${sourceDir}`)
