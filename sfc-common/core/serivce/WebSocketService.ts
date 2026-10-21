@@ -65,14 +65,7 @@ export namespace WebSocketService {
    */
   export async function createNativeWebSocket(option: NativeWebSocketOption) {
     const url = (option.url || '/api/ws').replaceAll(/^\/+/g, '')
-    let port
-    
-    // vite反代websocket会出问题导致vite进程退出，不知道为啥，先这样写死
-    if (import.meta.env.DEV) {
-      port = '8087'
-    } else {
-      port = location.port
-    }
+    let port = location.port
 
     ws = new WebSocket(`${location.protocol == 'https:' ? 'wss' : 'ws'}://${location.hostname}:${port}/${url}?Token=${getContext().session.value.token}`)
     return new Promise<WebSocket>((resolve, reject) => {
