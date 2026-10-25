@@ -19,9 +19,9 @@
             <!-- 进度条 -->
             <div v-if="downloadTask.asyncTaskRecord?.status == 1">
               <v-progress-linear
-                :indeterminate="downloadTask.size == 0"
-                :max="downloadTask.size"
-                :model-value="downloadTask.loaded"
+                :indeterminate="Number(downloadTask.size) == 0"
+                :max="Number(downloadTask.size)"
+                :model-value="Number(downloadTask.loaded)"
                 color="primary"
               />
               <div class="d-flex justify-space-between align-center">
@@ -30,7 +30,7 @@
               </div>
             </div>
             <div class="d-flex justify-space-between align-center">
-              <v-btn v-if="[0,1].includes(downloadTask.asyncTaskRecord?.status)" flat @click="emits('cancel', downloadTask.id)">
+              <v-btn v-if="isInProgress" flat @click="emits('cancel', downloadTask.id)">
                 取消
               </v-btn>
               <div>
@@ -51,7 +51,7 @@
 </template>
 
 <script setup lang="ts">
-import type { PropType } from 'vue'
+import { computed, type PropType } from 'vue'
 import type { DownloadTaskInfo } from '../model'
 import { StringFormatter } from 'sfc-common'
 import { AsyncTaskRecordStatusDict } from 'sfc-common/model/AsyncTaskRecord'
@@ -65,9 +65,23 @@ const props = defineProps({
   }
 })
 
-const formatSize = (size: number) => {
-  if (size === 0) return '未知'
-  return StringFormatter.toSize(size)
+/**
+ * 任务是否处于等待/执行中（该状态下才允许取消）。
+ */
+const isInProgress = computed(() => {
+  const status = props.downloadTask.asyncTaskRecord?.status
+  return status === 0 || status === 1
+})
+
+/**
+ * 格式化文件大小。
+ * @param size 字节数，后端 long 以字符串下发，需要先归一化为数字
+ * @returns 可读的大小文本，未知时返回「未知」
+ */
+const formatSize = (size: number | string | null | undefined) => {
+  const value = Number(size ?? 0)
+  if (!value) return '未知'
+  return StringFormatter.toSize(value)
 }
 
 const formatDate = (date: Date | string) => {

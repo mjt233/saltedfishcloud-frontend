@@ -89,6 +89,7 @@
 
 <script setup lang="ts">
 import { computed, ref, onMounted, onUnmounted } from 'vue'
+import type { IdType } from 'sfc-common/model'
 import type { DownloadTaskInfo } from '../model'
 import type { TaskType } from '../api'
 import { downloadApi } from '../api'
@@ -162,10 +163,10 @@ const isTaskInProgress = (task: DownloadTaskInfo): boolean => {
  * 请求任务列表，并按当前筛选条件进行排序
  */
 const fetchTaskList = async(): Promise<DownloadTaskInfo[]> => {
-  const uid = getQueryUid() as number | string
+  const uid = getQueryUid() as IdType
   const res = await SfcUtils.request(downloadApi.getTaskList(uid, statusFilter.value, 1, 300))
-  const data = res.data as { data: { content: DownloadTaskInfo[] } }
-  let list = data.data.content || []
+  // 响应体为 {code, businessCode, msg, data} 信封，分页数据在 data 中
+  let list = res.data.data?.content || []
 
   // 如果是全部筛选，则把"进行中"任务排到前面
   if (statusFilter.value === 'ALL') {
@@ -219,13 +220,15 @@ const autoLoadList = async() => {
 
 /**
  * 取消任务
+ * @param taskId 下载任务id
  */
-const onCancelTask = async(taskId: string) => {
+const onCancelTask = async(taskId: IdType) => {
   try {
     await SfcUtils.loadingDialogTask({ msg: '正在取消任务...' },
       async() => {
         const uid = getQueryUid()
-        await SfcUtils.request(downloadApi.interruptTask(uid as number | string, taskId))
+        await SfcUtils.request(downloadApi.interruptTask(uid, taskId))
+        // 给后端一点时间落库状态，再刷新列表
         await SfcUtils.sleep(500)
         SfcUtils.snackbar('已取消任务')
         loadList()

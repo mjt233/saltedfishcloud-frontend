@@ -46,7 +46,7 @@
       >
         <template #default>
           <div class="progress-bar-content d-flex justify-space-between align-center pl-2 pr-2">
-            <span v-if="item.size > 0" class="progress-bar-left">{{ formatSize(item.size) }}</span>
+            <span v-if="Number(item.size) > 0" class="progress-bar-left">{{ formatSize(item.size) }}</span>
             <span class="progress-bar-center">{{ formatSize(item.speed) }}/s</span>
           </div>
         </template>
@@ -81,11 +81,14 @@ const SfcUtils = window.SfcUtils
 const FileIcon = window.Components?.FileIcon
 
 /**
- * 格式化文件大小
+ * 格式化文件大小。
+ * @param size 字节数，后端 long 以字符串下发，需要先归一化为数字
+ * @returns 可读的大小文本，未知时返回「未知」
  */
-const formatSize = (size: number) => {
-  if (size === 0) return '未知'
-  return StringFormatter.toSize(size)
+const formatSize = (size: number | string | null | undefined) => {
+  const value = Number(size ?? 0)
+  if (!value) return '未知'
+  return StringFormatter.toSize(value)
 }
 
 /**
@@ -112,11 +115,14 @@ const isInProgress = computed(() => {
 })
 
 /**
- * 进度百分比
+ * 进度百分比（0~100）。
+ * 后端把 loaded/size 以字符串下发，因此先归一化为数字再计算，避免隐式转换与 NaN。
  */
 const progressPercent = computed(() => {
-  if (!props.item.size || props.item.size === 0) return 0
-  const pct = Math.floor((props.item.loaded / props.item.size) * 100)
+  const size = Number(props.item.size)
+  const loaded = Number(props.item.loaded)
+  if (!size) return 0
+  const pct = Math.floor((loaded / size) * 100)
   return Math.min(100, Math.max(0, pct))
 })
 

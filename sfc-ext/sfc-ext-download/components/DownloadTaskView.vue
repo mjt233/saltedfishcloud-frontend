@@ -21,6 +21,7 @@
 
 <script setup lang="ts">
 import { ref, reactive, onUnmounted } from 'vue'
+import type { IdType } from 'sfc-common/model'
 import type { DownloadTaskInfo } from '../model'
 import { downloadApi } from '../api'
 import DownloadList from './DownloadList.vue'
@@ -29,7 +30,7 @@ const SfcUtils = window.SfcUtils
 
 const props = defineProps({
   uid: {
-    type: Number,
+    type: [Number, String],
     default: 0
   }
 })
@@ -44,13 +45,36 @@ const taskCollection = reactive({
   finishCount: 0
 })
 
+/**
+ * 判断下载任务是否处于等待/执行中的状态。
+ * @param task 下载任务
+ * @returns 处于等待或执行中返回 true
+ */
+const isActiveTask = (task: DownloadTaskInfo): boolean => {
+  const status = task.asyncTaskRecord?.status
+  return status === 0 || status === 1
+}
+
+/**
+ * 判断下载任务是否已经结束（已完成/已失败，或没有关联的异步任务记录）。
+ * @param task 下载任务
+ * @returns 已结束返回 true
+ */
+const isFinishedTask = (task: DownloadTaskInfo): boolean => {
+  const status = task.asyncTaskRecord?.status
+  return !task.asyncTaskRecord || status === 2 || status === 3
+}
+
+/**
+ * 加载任务列表，并按异步任务状态分别归入「下载中 / 已完成」两个列表。
+ */
 const loadList = async() => {
   try {
     const res = await SfcUtils.request(downloadApi.getTaskList(props.uid, 'ALL', 1, 300))
-    const data = res.data as { data: { content: DownloadTaskInfo[] } }
-    const allList = data.data
-    taskCollection.download = allList.content.filter(e => [0, 1].includes(e.asyncTaskRecord?.status))
-    taskCollection.finish = allList.content.filter(e => !e.asyncTaskRecord || [2, 3].includes(e.asyncTaskRecord?.status))
+    // 响应体为 {code, businessCode, msg, data} 信封，分页数据在 data 中
+    const content = res.data.data?.content || []
+    taskCollection.download = content.filter(isActiveTask)
+    taskCollection.finish = content.filter(isFinishedTask)
     taskCollection.finishCount = taskCollection.finish.length
     taskCollection.downloadCount = taskCollection.download.length
   } catch {
@@ -58,10 +82,15 @@ const loadList = async() => {
   }
 }
 
-const interruptTask = async(id: string) => {
+/**
+ * 中断（取消）指定下载任务。
+ * @param id 下载任务id
+ */
+const interruptTask = async(id: IdType) => {
   const name = taskCollection.download.find(e => e.id == id)?.name
   await SfcUtils.loadingDialogTask({ msg: '处理中...' }, async _ => {
     await SfcUtils.request(downloadApi.interruptTask(props.uid, id))
+    // 给后端一点时间落库状态，再刷新列表
     await SfcUtils.sleep(500)
     await loadList()
   })

@@ -142,8 +142,8 @@ const emitSubmit = async() => {
 const loadProxyList = async() => {
   try {
     const res = await SfcUtils.request(downloadApi.getProxy())
-    const data = res.data as { data: ProxyInfo[] }
-    proxyList.value = data.data || []
+    // 响应体为 {code, businessCode, msg, data} 信封，代理列表在 data 中
+    proxyList.value = res.data.data || []
   } catch {
     // 忽略加载代理列表错误
   }
