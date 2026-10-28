@@ -1,42 +1,67 @@
 import type { CommonRequest, IdType } from 'sfc-common/model'
-import type { DownloadTaskInfo, ProxyInfo } from '../model'
+import type {
+  DownloadCapability,
+  DownloadTaskInfo,
+  DownloadTypeCode,
+  ProxyInfo
+} from '../model'
 
 /**
- * 任务筛选类型（与后端 `TaskType` 枚举取值一致）。
+ * 任务状态筛选类型（与后端 `TaskType` 枚举取值一致）。
+ *
+ * 注意：这是**状态筛选**，与创建任务请求体里的下载类型 `type`（{@link DownloadTypeCode}）
+ * 同名但语义完全不同，不要混用。
  */
-export type TaskType = 'DOWNLOADING' | 'FINISH' | 'FAILED' | 'ALL'
+export type DownloadTaskStatusFilter = 'DOWNLOADING' | 'FINISH' | 'FAILED' | 'ALL'
 
 /**
- * 下载请求使用的 HTTP 方法。
+ * 下载请求使用的 HTTP 方法（仅 HTTP 类型下载生效）。
  */
 export type RequestMethod = 'GET' | 'POST'
 
 /**
  * 下载任务创建选项（与后端 `DownloadTaskParams` 对齐）。
+ *
+ * 后端 `type` 为必填项（缺失会因 Bean Validation 失败返回 HTTP 422），
+ * 不再根据地址自动识别类型；自动选型请先调用 {@link downloadApi.detectType}。
  */
 export interface DownloadTaskCreateOpt {
-  /** 文件URL */
-  url: string
+  /** 下载类型编码（必填，后端大小写不敏感） */
+  type: DownloadTypeCode
 
-  /** 文件保存路径（网盘目录，不能为空） */
-  savePath: string
+  /**
+   * 下载来源地址。
+   *
+   * 含义随 `type` 变化：HTTP 直链、Git 仓库地址、磁力链、ed2k 链接、`.torrent` 文件地址；
+   * `TORRENT` 且使用 `torrentBase64` 时可以为空。
+   */
+  url?: string
 
-  /** 保存路径所属用户id（公共网盘 uid=0，仅管理员可写入） */
+  /** 保存到哪个用户的网盘（`0` 表示公共网盘，仅管理员可写） */
   uid: IdType
 
-  /** 请求方法 */
-  method: RequestMethod
+  /** 保存目录（网盘路径，不能为空） */
+  savePath: string
 
-  /** 代理名称（来自 core 的代理配置；为空表示直连） */
+  /** 类型专属参数，键名见后端 `DownloadOptionKeys`（如 `gitBranch`、`aria2Options`） */
+  options?: Record<string, unknown>
+
+  /** Base64 编码的 `.torrent` 内容（仅 `TORRENT` 使用，与 `url` 二选一） */
+  torrentBase64?: string
+
+  /** 代理名称（在 core 的代理配置中维护）；仅 `HTTP` / `MAGNET` / `TORRENT` 生效 */
   proxy?: string
 
-  /** 额外请求头（会与后端默认 User-Agent 合并） */
-  headers?: { [anyHeader: string]: string }
+  /** 附加请求头，仅 `HTTP` 类型使用；同名时覆盖默认 User-Agent */
+  headers?: Record<string, string>
 
-  /** 连接超时时间（毫秒），后端默认 10000 */
+  /** 发起下载请求使用的 HTTP 方法，仅 `HTTP` 类型使用，后端默认 GET */
+  method?: RequestMethod
+
+  /** 连接超时时间（毫秒），仅 `HTTP` 类型使用，后端默认 10000 */
   connectTimeout?: number
 
-  /** 读取超时时间（毫秒），后端默认 60000 */
+  /** 读取超时时间（毫秒），仅 `HTTP` 类型使用，后端默认 60000 */
   readTimeout?: number
 }
 
@@ -93,11 +118,11 @@ const downloadApi = {
   /**
    * 获取任务列表（包括下载中与已完成的）。
    * @param uid 用户ID
-   * @param type 任务类型筛选
+   * @param type 任务状态筛选（不是下载类型）
    * @param page 页码，从1开始
    * @param size 每页大小，后端限制 5~400（当前页面一次拉取 300 条供本地筛选）
    */
-  getTaskList(uid: IdType, type: TaskType, page = 1, size = 10): CommonRequest<SfcPageInfo<DownloadTaskInfo>> {
+  getTaskList(uid: IdType, type: DownloadTaskStatusFilter, page = 1, size = 10): CommonRequest<SfcPageInfo<DownloadTaskInfo>> {
     return {
       url: prefix,
       params: { uid, page, size, type }
@@ -105,26 +130,59 @@ const downloadApi = {
   },
 
   /**
+   * 查询本实例支持的下载类型与当前可用性。
+   *
+   * 未登录时后端返回信封 `code=401`（HTTP 仍为 200），由全局 axios 拦截器 reject。
+   * @param refresh 是否强制刷新服务端的统一配置快照（配置默认 5 秒缓存）
+   */
+  getCapabilities(refresh = false): CommonRequest<DownloadCapability[]> {
+    return {
+      url: `${prefix}/capabilities`,
+      // 仅需要刷新时才携带该参数，避免无意义的查询串
+      params: refresh ? { refresh: true } : undefined
+    }
+  },
+
+  /**
+   * 按下载地址推断下载类型（纯语法判断，不判断引擎是否可用）。
+   *
+   * 无法识别时后端返回 `data=null`（仍为 `code=200`），这**不是错误**，
+   * 前端应保持当前选择、不要弹错误提示。
+   * @param url 下载地址；可以为空（为空时后端直接返回 null）
+   */
+  detectType(url: string): CommonRequest<DownloadTypeCode | null> {
+    return {
+      url: `${prefix}/detect-type`,
+      // axios 会对查询参数做 URL 编码，这里直接传原始地址
+      params: { url }
+    }
+  },
+
+  /**
    * 创建一个下载任务。
-   * @param opt 任务选项
+   * @param opt 任务选项（`type` 必填）
    */
   create(opt: DownloadTaskCreateOpt): CommonRequest<IdType> {
-    // 兜底默认值：后端要求 method 与 savePath 非空
-    if (!opt.method) { opt.method = 'GET' }
-    if (!opt.savePath) { opt.savePath = '/' }
-    // 归一化路径中的重复斜杠
-    opt.savePath = opt.savePath.replace(/\/\/+/g, '/')
-    // 解码 URL 路径
-    try {
-      opt.url = decodeURIComponent(opt.url)
-    } catch {
-      // 忽略解码错误，按原始 URL 提交
+    // 复制一份再加工，避免修改调用方传入的对象
+    const data: DownloadTaskCreateOpt = { ...opt }
+    // 归一化路径中的重复斜杠（后端校验保存路径是否存在，多余斜杠会被判为无效路径）
+    data.savePath = (data.savePath || '/').replace(/\/\/+/g, '/')
+    if (data.url) {
+      data.url = data.url.trim()
+      // 磁力链 / ed2k 链接里的百分号编码属于链接本身，解码会破坏原文，因此只对普通地址解码
+      if (data.type !== 'MAGNET' && data.type !== 'ED2K') {
+        try {
+          data.url = decodeURIComponent(data.url)
+        } catch {
+          // 忽略解码错误，按原始 URL 提交
+        }
+      }
     }
     return {
       method: 'POST',
       url: prefix,
       headers: { 'Content-Type': 'application/json;charset=utf8' },
-      data: opt
+      data
     }
   },
 

@@ -1,4 +1,5 @@
 import type { IdType } from 'sfc-common/model'
+import type { DownloadTypeCode } from './DownloadType'
 
 /**
  * 下载任务信息。
@@ -12,6 +13,9 @@ export interface DownloadTaskInfo {
 
   /** 任务所属用户id */
   uid: IdType
+
+  /** 下载类型编码（创建任务时提交的值）；升级前创建的历史任务该字段为 null */
+  type?: DownloadTypeCode | null
 
   /** 下载url */
   url: string

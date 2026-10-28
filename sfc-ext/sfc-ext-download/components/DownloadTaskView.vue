@@ -2,10 +2,10 @@
   <div>
     <v-tabs v-model="tab" fixed-tabs color="primary">
       <v-tab value="DOWNLOAD">
-        下载中{{ taskCollection.downloadCount && `(${taskCollection.downloadCount})` || '' }}
+        下载中{{ taskCollection.downloadCount ? `(${taskCollection.downloadCount})` : '' }}
       </v-tab>
       <v-tab value="FINISH">
-        已完成{{ taskCollection.finishCount && `(${taskCollection.finishCount})` || '' }}
+        已完成{{ taskCollection.finishCount ? `(${taskCollection.finishCount})` : '' }}
       </v-tab>
     </v-tabs>
     <v-window :model-value="tab" style="padding: 0 12px; height: 70vh; overflow-y: auto;">
@@ -13,31 +13,41 @@
         <download-list :download-list="taskCollection.download" @cancel="interruptTask" />
       </v-window-item>
       <v-window-item value="FINISH">
-        <download-list :download-list="taskCollection.finish" />
+        <download-list :download-list="taskCollection.finish" @cancel="interruptTask" />
       </v-window-item>
     </v-window>
   </div>
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, onUnmounted } from 'vue'
+import { reactive, ref, onUnmounted } from 'vue'
 import type { IdType } from 'sfc-common/model'
 import type { DownloadTaskInfo } from '../model'
 import { downloadApi } from '../api'
+import { isTaskInProgress } from '../utils/downloadType'
+import { toErrorMessage } from '../utils/error'
 import DownloadList from './DownloadList.vue'
 
 const SfcUtils = window.SfcUtils
 
+/**
+ * 下载任务视图组件 Props
+ */
 const props = defineProps({
+  /** 要查看下载任务的用户id，0 表示公共网盘 */
   uid: {
     type: [Number, String],
     default: 0
   }
 })
 
-type DownloadTaskType = 'DOWNLOAD' | 'FINISH'
+/** 页签取值 */
+type DownloadTaskTab = 'DOWNLOAD' | 'FINISH'
 
-const tab = ref<DownloadTaskType>('DOWNLOAD')
+/** 当前激活的页签 */
+const tab = ref<DownloadTaskTab>('DOWNLOAD')
+
+/** 两个页签对应的任务集合与计数 */
 const taskCollection = reactive({
   download: [] as DownloadTaskInfo[],
   finish: [] as DownloadTaskInfo[],
@@ -46,39 +56,32 @@ const taskCollection = reactive({
 })
 
 /**
- * 判断下载任务是否处于等待/执行中的状态。
- * @param task 下载任务
- * @returns 处于等待或执行中返回 true
+ * 列表加载失败提示是否已展示。
+ * 列表每 5 秒轮询一次，持续失败时只弹一次 snackbar，加载成功后重置，避免提示刷屏。
  */
-const isActiveTask = (task: DownloadTaskInfo): boolean => {
-  const status = task.asyncTaskRecord?.status
-  return status === 0 || status === 1
-}
+let loadErrorNotified = false
 
 /**
- * 判断下载任务是否已经结束（已完成/已失败，或没有关联的异步任务记录）。
- * @param task 下载任务
- * @returns 已结束返回 true
- */
-const isFinishedTask = (task: DownloadTaskInfo): boolean => {
-  const status = task.asyncTaskRecord?.status
-  return !task.asyncTaskRecord || status === 2 || status === 3
-}
-
-/**
- * 加载任务列表，并按异步任务状态分别归入「下载中 / 已完成」两个列表。
+ * 加载任务列表，并按是否处于等待/运行中归入「下载中 / 已完成」两个列表。
  */
 const loadList = async() => {
   try {
     const res = await SfcUtils.request(downloadApi.getTaskList(props.uid, 'ALL', 1, 300))
     // 响应体为 {code, businessCode, msg, data} 信封，分页数据在 data 中
     const content = res.data.data?.content || []
-    taskCollection.download = content.filter(isActiveTask)
-    taskCollection.finish = content.filter(isFinishedTask)
-    taskCollection.finishCount = taskCollection.finish.length
+    // 下载中 = 等待/运行中；其余（完成/失败/取消/离线）统一归入已完成
+    taskCollection.download = content.filter(task => isTaskInProgress(task))
+    taskCollection.finish = content.filter(task => !isTaskInProgress(task))
     taskCollection.downloadCount = taskCollection.download.length
-  } catch {
-    // 忽略加载错误
+    taskCollection.finishCount = taskCollection.finish.length
+    // 加载成功，恢复失败提示能力
+    loadErrorNotified = false
+  } catch (err) {
+    // 轮询期间的重复失败不重复提示，但首次失败必须让用户知道原因
+    if (!loadErrorNotified) {
+      loadErrorNotified = true
+      SfcUtils.snackbar(toErrorMessage(err, '获取下载任务列表失败'))
+    }
   }
 }
 
@@ -88,15 +91,21 @@ const loadList = async() => {
  */
 const interruptTask = async(id: IdType) => {
   const name = taskCollection.download.find(e => e.id == id)?.name
-  await SfcUtils.loadingDialogTask({ msg: '处理中...' }, async _ => {
-    await SfcUtils.request(downloadApi.interruptTask(props.uid, id))
-    // 给后端一点时间落库状态，再刷新列表
-    await SfcUtils.sleep(500)
+  try {
+    await SfcUtils.loadingDialogTask({ msg: '处理中...' }, async() => {
+      await SfcUtils.request(downloadApi.interruptTask(props.uid, id))
+      // 给后端一点时间落库状态，再刷新列表
+      await SfcUtils.sleep(500)
+    })
+    SfcUtils.snackbar(name ? `已取消文件${name}的下载` : '已取消下载任务')
     await loadList()
-  })
-  SfcUtils.snackbar(`已取消文件${name}的下载`)
+  } catch (err) {
+    // 取消失败一般是后端业务校验未通过（如任务已结束），直接展示后端返回的原因
+    SfcUtils.snackbar(toErrorMessage(err, '取消任务失败'))
+  }
 }
 
+// 首次加载 + 每 5 秒刷新一次，用于更新下载进度与状态
 loadList()
 const timer = setInterval(loadList, 5000)
 

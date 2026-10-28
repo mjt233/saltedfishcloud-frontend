@@ -33,7 +33,8 @@ export namespace DownloadTaskService {
         }
       },
       extraDialogOptions: {
-        maxWidth: '640px'
+        // 列表项包含类型标签与失败原因，适当放宽对话框宽度
+        maxWidth: '720px'
       },
       dense: true,
       showCancel: false
@@ -57,7 +58,8 @@ export namespace DownloadTaskService {
         }
       },
       extraDialogOptions: {
-        maxWidth: '720px'
+        // 创建表单新增了类型/选项/高级选项，宽度比旧版放宽
+        maxWidth: '860px'
       },
       title: '创建下载任务',
       onConfirm: async() => {
