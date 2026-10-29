@@ -49,8 +49,21 @@ export interface DownloadTaskCreateOpt {
   /** Base64 编码的 `.torrent` 内容（仅 `TORRENT` 使用，与 `url` 二选一） */
   torrentBase64?: string
 
-  /** 代理名称（在 core 的代理配置中维护）；仅 `HTTP` / `MAGNET` / `TORRENT` 生效 */
+  /**
+   * 代理名称（**不是地址**；在 core 的代理配置中维护，服务端按名称解析并快照）。
+   *
+   * 对 `HTTP` / `MAGNET` / `TORRENT` 与 `GIT`（HTTP(S) 克隆与 SSH 克隆均支持 HTTP / SOCKS 代理）生效；
+   * `git://` 协议地址不支持代理，携带会被后端拒绝（400）。
+   */
   proxy?: string
+
+  /**
+   * SSH 凭据 id（**顶层字段**，不是 `options` 键）。
+   *
+   * 仅 `type=GIT` 且地址为 SSH（`ssh://[user@]host[:port]/path` 或 SCP 风格 `user@host:path`）时使用且必填；
+   * 非 SSH 地址不得携带（后端返回 400）。后端 `Long` 统一序列化为字符串，这里接受 `number | string`。
+   */
+  sshCredentialId?: IdType
 
   /** 附加请求头，仅 `HTTP` 类型使用；同名时覆盖默认 User-Agent */
   headers?: Record<string, string>
@@ -86,14 +99,16 @@ export interface SfcPageInfo<T> {
  *
  * 网关动态路由规则：`/api/service/{serviceId}/{remaining}` 会被剥离前缀后转发到服务实例的
  * `/api/{remaining}`。主模块 axios 实例的 baseURL 已经是 `/api`，因此这里不要再重复携带 `/api`。
+ *
+ * 该常量同时被 SSH 凭据等子接口模块复用，故对外导出；调用方不要自行再拼接 `/api`。
  */
-const serviceBase = '/service/sfc-download-service'
+export const downloadServiceBase = '/service/sfc-download-service'
 
 /**
  * 下载任务接口前缀（相对 axios 的 baseURL `/api`），
  * 即最终请求 `POST /api/service/sfc-download-service/task/download`。
  */
-const prefix = `${serviceBase}/task/download`
+const prefix = `${downloadServiceBase}/task/download`
 
 /**
  * 下载任务相关 API。

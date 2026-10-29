@@ -100,6 +100,29 @@
       </v-col>
     </v-row>
 
+    <!-- SSH 凭据：仅 Git SSH 地址需要（独占一行；提交时作为请求体顶层字段 sshCredentialId） -->
+    <v-row v-if="showSshCredential" density="comfortable">
+      <v-col cols="12">
+        <SshCredentialSelect
+          v-model="formData.sshCredentialId"
+          :rules="sshCredentialRules"
+          required
+          @update:credential="onSshCredentialChange"
+        />
+
+        <!-- 用户名提前提示：地址与凭据都没有用户名时服务端会返回 400，这里只提示不阻止提交 -->
+        <v-alert
+          v-if="showSshUsernameWarning"
+          type="warning"
+          variant="tonal"
+          density="compact"
+          class="mt-2"
+        >
+          SSH 地址未携带用户名，请改用带用户名的地址，或选择配置了用户名的凭据
+        </v-alert>
+      </v-col>
+    </v-row>
+
     <!-- 类型专属选项：由 capabilities 的 options 元数据动态渲染 -->
     <template v-if="currentOptions.length">
       <div class="text-subtitle-1 font-weight-bold text-primary mt-2">
@@ -117,8 +140,8 @@
       <v-expansion-panel>
         <v-expansion-panel-title>高级选项</v-expansion-panel-title>
         <v-expansion-panel-text>
-          <!-- 代理：仅 HTTP / MAGNET / TORRENT 支持 -->
-          <template v-if="supportsProxy">
+          <!-- 代理：HTTP / MAGNET / TORRENT 均支持；GIT 的 HTTP(S) 与 SSH 克隆现在也支持（git:// 除外） -->
+          <template v-if="supportsProxy && !isGitNative">
             <v-switch
               v-model="formData.useProxy"
               label="使用代理"
@@ -138,9 +161,14 @@
               no-data-text="暂无可用代理节点"
             />
           </template>
-          <!-- Git 克隆不支持代理，服务端会忽略并清空，这里只做提示 -->
-          <v-alert v-else-if="formData.type === 'GIT'" type="info" variant="tonal" class="mt-2">
-            Git 克隆不支持代理（服务端会忽略并清空）
+          <!-- git:// 原生协议不支持代理：隐藏代理开关与下拉，并提示改用其他地址形式 -->
+          <v-alert
+            v-else-if="formData.type === 'GIT' && isGitNative"
+            type="info"
+            variant="tonal"
+            class="mt-2"
+          >
+            git:// 协议不支持代理，请改用 http(s) 或 ssh 地址
           </v-alert>
 
           <!-- HTTP 专属参数 -->
@@ -203,13 +231,15 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import type { IdType } from 'sfc-common/model'
-import type { DownloadCapability, DownloadOptionMeta, DownloadTypeCode, ProxyInfo } from '../model'
+import type { DownloadCapability, DownloadOptionMeta, DownloadTypeCode, ProxyInfo, SshCredentialVO } from '../model'
 import type { DownloadTaskCreateOpt, RequestMethod } from '../api'
 import { downloadApi } from '../api'
 import { toErrorMessage } from '../utils/error'
 import { formatSize, getDownloadTypeMeta } from '../utils/downloadType'
+import { hasSshUsername, isGitNativeUrl, isSshGitUrl } from '../utils/ssh'
 import { PathSelector } from 'sfc-common/components'
 import DownloadOptionsForm from './DownloadOptionsForm.vue'
+import SshCredentialSelect from './SshCredentialSelect.vue'
 
 const SfcUtils = window.SfcUtils
 
@@ -291,6 +321,14 @@ const formData = reactive({
   /** 代理节点名称（创建任务时按名称指定） */
   proxy: '',
 
+  /**
+   * SSH 凭据 id（字符串，空串表示未选择）。
+   *
+   * 仅当下载类型为 `GIT` 且地址是 SSH 形式时提交到请求体顶层 `sshCredentialId`；
+   * 非 SSH 地址携带该字段会被后端拒绝（400「仅 SSH 地址支持选择 SSH 凭据」）。
+   */
+  sshCredentialId: '',
+
   /** HTTP 请求方法 */
   method: 'GET' as RequestMethod,
 
@@ -321,6 +359,14 @@ const proxyList = ref<ProxyInfo[]>([])
 
 /** 代理节点列表是否加载中 */
 const proxyLoading = ref(false)
+
+/**
+ * 当前选中的 SSH 凭据完整信息。
+ *
+ * 由 SshCredentialSelect 的 `update:credential` 事件同步，用于提示「地址未带用户名且凭据未配置用户名」
+ * 这类服务端会拒绝的组合；不参与提交，提交只使用 {@link formData.sshCredentialId}。
+ */
+const selectedSshCredential = ref<SshCredentialVO | null>(null)
 
 /** 用户选择的种子文件 */
 const torrentFile = ref<File | null>(null)
@@ -366,14 +412,12 @@ const isGitAddress = (url: string): boolean => {
 /**
  * 判断是否为 SSH 形式的 Git 地址。
  *
- * 服务端本期不支持 SSH 传输，这里只用于在地址框下方给出提示，不拦截提交。
+ * 统一复用 T1 的 {@link isSshGitUrl}（与后端判定口径一致：`ssh://` 或 SCP 风格 `user@host:path`），
+ * 用于控制 SSH 凭据下拉、用户名提示与代理可用性。
  * @param url 待判断的地址
  * @returns 是 SSH 形式返回 true
  */
-const isGitSshAddress = (url: string): boolean => {
-  const value = url.trim()
-  return /^ssh:\/\//i.test(value) || /^[\w.-]+@[\w.-]+:[^\s]+$/.test(value)
-}
+const isGitSshAddress = (url: string): boolean => isSshGitUrl(url)
 
 /**
  * 按下载类型校验下载地址格式
@@ -513,8 +557,35 @@ const hasAvailableCapability = computed(() => {
   return capabilities.value.some(item => item.available)
 })
 
-/** 当前类型是否支持代理（GIT / ED2K 不支持，服务端会忽略并清空） */
+/**
+ * 当前表单是否为 Git SSH 地址（决定是否展示 SSH 凭据下拉并执行必填校验）。
+ *
+ * 与后端 `isSshGitUrl` 口径一致：`ssh://...` 或 SCP 风格 `user@host:path`；
+ * `http(s)://` / `git://` 均视为非 SSH。
+ */
+const showSshCredential = computed(() => {
+  return formData.type === 'GIT' && isSshGitUrl(formData.url)
+})
+
+/**
+ * 当前地址是否为 Git 原生协议（`git://`）。
+ *
+ * `git://` 不支持代理（后端返回 400），也不需要 SSH 凭据，表单据此禁用代理开关与下拉。
+ */
+const isGitNative = computed(() => {
+  return formData.type === 'GIT' && isGitNativeUrl(formData.url)
+})
+
+/**
+ * 当前类型是否支持代理。
+ *
+ * HTTP / MAGNET / TORRENT 与 GIT 均支持（GIT 的 HTTP(S) 克隆与 SSH 克隆都可走 HTTP / SOCKS 代理）；
+ * `git://` 地址是例外，模板与提交逻辑通过 {@link isGitNative} 额外拦截。
+ */
 const supportsProxy = computed(() => {
+  if (formData.type === 'GIT') {
+    return true
+  }
   return formData.type === 'HTTP' || formData.type === 'MAGNET' || formData.type === 'TORRENT'
 })
 
@@ -534,8 +605,8 @@ const urlField = computed(() => {
         label: '仓库地址',
         placeholder: 'https://github.com/example/project.git',
         hint: isGitSshAddress(formData.url)
-          ? '当前服务端不支持 SSH 协议，使用 ssh:// 或 git@ 地址提交会被拒绝'
-          : '支持 http(s)://、git://、ssh:// 与 git@host:path，私有仓库在下方填写凭证'
+          ? '当前为 SSH 克隆地址，请在下方选择 SSH 凭据；地址未携带用户名时需在凭据中配置用户名'
+          : '支持 http(s)://、git://、ssh:// 与 git@host:path；SSH 地址需选择 SSH 凭据，git:// 不支持代理'
       }
     case 'MAGNET':
       return {
@@ -593,6 +664,45 @@ const proxyRules = computed<Array<(value: string) => true | string>>(() => {
   return [
     (value: string) => (value ? true : '请选择代理节点')
   ]
+})
+
+/**
+ * SSH 凭据必填校验规则（仅 SSH 地址生效）。
+ *
+ * 服务端对 SSH 地址的 `sshCredentialId` 是条件必填（否则返回 400），
+ * 这里在表单层提前拦截，避免用户填写完整表单后才收到错误。
+ */
+const sshCredentialRules = computed<Array<(value: unknown) => true | string>>(() => {
+  if (!showSshCredential.value) {
+    return []
+  }
+  return [
+    (value: unknown) => {
+      if (value === null || value === undefined) {
+        return 'SSH 地址必须选择 SSH 凭据'
+      }
+      return String(value).trim() ? true : 'SSH 地址必须选择 SSH 凭据'
+    }
+  ]
+})
+
+/**
+ * 是否需要提示用户补充 SSH 用户名。
+ *
+ * 私钥认证时 SSH 会话用户名来自仓库地址；地址未携带用户名（如 `ssh://host/owner/repo.git`）时，
+ * 必须在凭据中配置 `username`，否则后端返回 400「SSH 地址未携带用户名」。
+ * 该提示只做提醒，不阻止提交（密码方式的凭据在服务端仍可能校验通过）。
+ */
+const showSshUsernameWarning = computed(() => {
+  if (!showSshCredential.value || !selectedSshCredential.value) {
+    return false
+  }
+  // 地址自带用户名时无需要求凭据再配置用户名
+  if (hasSshUsername(formData.url)) {
+    return false
+  }
+  // 凭据列表只返回元信息（含 username），可据此判断是否配置了用户名
+  return !(selectedSshCredential.value.username || '').trim()
 })
 
 /**
@@ -757,6 +867,16 @@ const onUseProxyChange = (enabled: boolean | null) => {
 }
 
 /**
+ * SSH 凭据选择变化：同步当前选中的凭据完整信息。
+ *
+ * 提交只使用 `formData.sshCredentialId`；这里保存完整信息仅为「地址/凭据都没有用户名」的提示。
+ * @param credential 选中的凭据信息；清空选择或凭据已不存在时为 null
+ */
+const onSshCredentialChange = (credential: SshCredentialVO | null) => {
+  selectedSshCredential.value = credential
+}
+
+/**
  * 新增一行附加请求头
  */
 const addHeader = () => {
@@ -827,6 +947,17 @@ const submit = async (): Promise<{ success: boolean }> => {
       return { success: false }
     }
     payload.url = formData.url.trim()
+
+    // SSH 克隆必须选择 SSH 凭据（后端返回 400「SSH 地址必须选择 SSH 凭据（sshCredentialId）」）
+    if (showSshCredential.value) {
+      const credentialId = formData.sshCredentialId.trim()
+      if (!credentialId) {
+        SfcUtils.snackbar('SSH 地址必须选择 SSH 凭据')
+        return { success: false }
+      }
+      // sshCredentialId 是请求体顶层字段（不是 options 键），且仅 SSH 地址携带
+      payload.sshCredentialId = credentialId
+    }
   }
 
   // 类型专属选项按 capabilities 元数据收集
@@ -839,8 +970,8 @@ const submit = async (): Promise<{ success: boolean }> => {
     payload.options = optionResult.options
   }
 
-  // 代理仅 HTTP / MAGNET / TORRENT 生效，GIT 由服务端忽略并清空；未选择节点时按直连提交
-  if (supportsProxy.value && formData.useProxy && formData.proxy) {
+  // 代理对 HTTP / MAGNET / TORRENT / GIT 生效；git:// 地址不支持代理，不提交（后端会返回 400）
+  if (supportsProxy.value && !isGitNative.value && formData.useProxy && formData.proxy) {
     payload.proxy = formData.proxy
   }
 
@@ -894,6 +1025,24 @@ watch(() => formData.type, (type) => {
     manualTypeSelected = true
   }
 }, { flush: 'sync' })
+
+/**
+ * 监听下载类型 / 地址变化，联动清理不再适用的 SSH 凭据与代理配置。
+ *
+ * - 不再满足 SSH 条件（类型不是 GIT、地址不是 ssh:// 或 user@host:path 形式）时清空已选凭据，
+ *   避免把失效的 sshCredentialId 提交给后端（非 SSH 地址携带会被拒绝）；
+ * - 地址进入 git:// 原生协议时关闭代理开关并清空代理（该协议不支持代理）。
+ */
+watch([() => formData.type, () => formData.url], () => {
+  if (!showSshCredential.value && (formData.sshCredentialId || selectedSshCredential.value)) {
+    formData.sshCredentialId = ''
+    selectedSshCredential.value = null
+  }
+  if (isGitNative.value && (formData.useProxy || formData.proxy)) {
+    formData.useProxy = false
+    formData.proxy = ''
+  }
+})
 
 /**
  * 监听 TORRENT 来源切换：清空另一侧数据，避免提交时带上无效来源

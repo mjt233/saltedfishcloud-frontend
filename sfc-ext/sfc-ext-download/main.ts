@@ -12,6 +12,7 @@ import type { ToRefs } from 'vue'
 import type { AppContext } from 'sfc-common'
 import DownloadTaskManager from './components/DownloadTaskManager.vue'
 import CreateDownloadForm from './components/CreateDownloadForm.vue'
+import DownloadSshCredentialManager from './components/DownloadSshCredentialManager.vue'
 import { DownloadTaskService } from './service/DownloadTaskService.js'
 
 const bootContext = window.bootContext
@@ -25,6 +26,8 @@ bootContext.addProcessor({
     // 注册全局组件
     app.component('DownloadTaskManager', DownloadTaskManager)
     app.component('CreateDownloadForm', CreateDownloadForm)
+    // 后台「插件配置 → 离线下载 → SSH 凭据管理」的 template 组件（组件名与后端 config-properties 一致）
+    app.component('download-ssh-credential-manager', DownloadSshCredentialManager)
 
     // 获取系统上下文
     const context = window.getContext()

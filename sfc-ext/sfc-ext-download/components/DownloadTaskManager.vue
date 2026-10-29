@@ -29,6 +29,17 @@
         创建任务
       </v-btn>
 
+      <!-- SSH 凭据管理入口：所有登录用户可管理自己的 SSH 克隆凭据，移动端同样可见 -->
+      <v-btn
+        color="primary"
+        variant="tonal"
+        class="mr-4"
+        prepend-icon="mdi-key-chain"
+        @click="openSshCredentialManager"
+      >
+        SSH 凭据
+      </v-btn>
+
       <!-- 状态筛选 -->
       <v-chip-group
         v-model="statusFilter"
@@ -98,6 +109,7 @@ import type { DownloadTaskStatusFilter } from '../api'
 import { downloadApi } from '../api'
 import DownloadTaskItem from './DownloadTaskItem.vue'
 import { DownloadTaskService } from '../service/DownloadTaskService'
+import { SshCredentialService } from '../service/SshCredentialService'
 import { useAutoComputeHeight } from 'sfc-common'
 import { isTaskInProgress } from '../utils/downloadType'
 import { toErrorMessage } from '../utils/error'
@@ -255,6 +267,16 @@ const openCreate = () => {
   const uid = getQueryUid()
   // 使用 DownloadTaskService 打开创建对话框，创建成功后刷新列表
   DownloadTaskService.openCreateTask(uid, '/', false, loadList)
+}
+
+/**
+ * 打开 SSH 凭据管理弹窗。
+ *
+ * 所有登录用户都可以管理自己的 SSH 克隆凭据；弹窗内的「SSH 主机信任记录」页签
+ * 由组件按管理员身份控制，无需在入口处再做判断。凭据变更不影响任务列表数据，关闭后无需刷新。
+ */
+const openSshCredentialManager = () => {
+  void SshCredentialService.openManagerDialog()
 }
 
 onMounted(() => {
