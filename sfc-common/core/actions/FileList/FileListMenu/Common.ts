@@ -14,6 +14,26 @@ const commonGroup: MenuGroup<FileListContext, FileListMenuItem> = {
   name: '通用功能',
   items: [
     {
+      id: 'download',
+      title: '下载',
+      icon: 'mdi-download',
+      action(ctx) {
+        const url = ctx.getFileUrl(ctx.selectFileList[0])
+        if (!url) {
+          SfcUtils.snackbar('无法获取文件url')
+          return
+        }
+        const u = new URL(url)
+        if(!u.searchParams.has('download')) {
+          u.searchParams.set('download', '1')
+        }
+        window.open(u, '_blank')
+      },
+      renderOn(ctx) {
+        return ctx.selectFileList && ctx.selectFileList.length == 1 && !ctx.selectFileList[0].dir
+      }
+    },
+    {
       id: 'refresh',
       title: '刷新',
       async action(ctx) {
@@ -21,19 +41,6 @@ const commonGroup: MenuGroup<FileListContext, FileListMenuItem> = {
       },
       icon: 'mdi-refresh',
       hideOnToolBar: true
-    },
-    {
-      id: 'download',
-      title: '下载',
-      icon: 'mdi-download',
-      onlyShowOnToolBar: true,
-      action(ctx) {
-        const url = ctx.getFileUrl(ctx.selectFileList[0])
-        window.open(url, '_blank')
-      },
-      renderOn(ctx) {
-        return ctx.selectFileList && ctx.selectFileList.length == 1 && !ctx.selectFileList[0].dir
-      }
     },
     {
       id: 'share',

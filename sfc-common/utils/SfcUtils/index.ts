@@ -174,7 +174,7 @@ const SfcUtils = {
    * @param file 文件信息
    */
   openFile(ctx: FileListContext, file: FileInfo) {
-    const handlers = getContext().fileOpenHandler.value.filter(e => e.matcher(ctx, file))
+    const handlers = getContext().fileOpenHandler.value.filter(e => e.matcher(ctx, file)).sort((a,b) => a.sort - b.sort)
     if (handlers.length == 1) {
       handlers[0].action(ctx, file)
     } else if (handlers.length == 0) {
