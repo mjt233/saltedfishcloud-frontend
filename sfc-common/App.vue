@@ -26,6 +26,10 @@
     </teleport>
     
     <router-view />
+    <!-- 全局悬浮操作区容器：各模块（含独立挂载的插件应用）通过 Teleport 把悬浮操作项挂载到此容器，统一在右下角排布，避免互相遮挡 -->
+    <FloatingActionArea />
+    <!-- 全局覆盖层挂载点：随 App 根组件常驻 DOM，供插件通过 Teleport 挂载抽屉/弹层等覆盖层组件，避免客户端路由切换后 Teleport 目标失效 -->
+    <div :id="APP_OVERLAY_ROOT_ID" />
     <file-upload-dialog v-model:show="visiableWindows.uploadList" :task-manager="taskManager" :auto-hide="true" />
 
   </v-app>
@@ -34,6 +38,10 @@
 <script setup lang="ts">
 import 'sfc-common/styles/common.scss'
 import FileUploadDialog from './components/common/FileUpload/FileUploadDialog.vue'
+// 全局悬浮操作区容器：各模块的悬浮操作项（FAB）通过 Teleport 挂载到此容器，统一在右下角排布
+import FloatingActionArea from './components/common/FloatingActionArea.vue'
+// 全局覆盖层挂载点常量：供插件通过 Teleport 挂载抽屉/弹层等覆盖层组件
+import { APP_OVERLAY_ROOT_ID } from './components/common/appOverlay'
 import { fileUploadTaskManager } from 'sfc-common/core/serivce/FileUpload'
 const theme = getContext().theme
 const visiableWindows = getContext().visiableWindows.value
