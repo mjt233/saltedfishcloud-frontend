@@ -31,30 +31,8 @@ npm install
 npm run build
 ```
 
-2. 部署项目，复制`/dist`目录下的文件到Web服务器
-   1. 使用Docker部署（待完善）
-      1. 拉取镜像
-        ```shell
-        $ docker pull farmerchillax/sfc-web
-        ```
-      2. 运行容器
-        ```shell
-        $ docker run -d -p 80:80 -e API_ADDR=后端API地址 sfc-web
-        ```
-      3. 环境变量  
-
-        |名称|默认值|描述|
-        |----|----|----|
-        |API_ADDR|http://127.0.0.1:8087|后端API地址|
-        |MAX_BODY_SIZE|8192m|文件上传大小限制|
-        |SERVER_NAME|_|绑定的HTTP Host|
-        |HTTP_PORT|80|Nginx HTTP服务端口|
-
-      4. 如果你想自己构建
-        ```shell
-        $ docker build -t <your docker image name> .
-        ```
-   2. 使用Nginx部署  
+1. 部署项目，复制`/dist`目录下的文件到Web服务器
+  - 方法一：使用Nginx部署:
     ```nginx
     server{
 
@@ -87,7 +65,8 @@ npm run build
 
         # 使用反向代理后端时可选配置
         location ~ (^/api|^/download|^/oauth|^/oauth2|^/.well-known/openid-configuration) {
-            # 后端API地址
+            # 后端API地址 
+            # 注意：如果采用微服务架构部署，8087是sfc-core的默认端口，需要切换到sfc-gateway网关服务的默认9090端口
             proxy_pass http://127.0.0.1:8087;
             proxy_buffering off;
             proxy_request_buffering off;
@@ -107,7 +86,7 @@ npm run build
         error_page 497 https://$server_name$request_uri;
     }
     ```
-   3. 与后端集成打包  
+  - 方法2：与后端集成打包  
       1. 将编译后产生的`dist`下的内容复制到后端项目的`/src/main/resources/webapp/`下  
       2. 依照[后端项目](https://gitee.com/xiaotao233/saltedfishcloud-backend)打包和运行步骤执行即可
 
