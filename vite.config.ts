@@ -5,7 +5,7 @@ import vuetify from 'vite-plugin-vuetify'
 import path from 'path' 
 
 const DEV_SERVER_PORT = 4000
-const BACKEND_TARGET = 'http://127.0.0.1:8087'
+const BACKEND_TARGET = 'http://127.0.0.1:9090'
 
 /**
  * 创建统一的代理配置，自动添加 X-Forwarded-* 头

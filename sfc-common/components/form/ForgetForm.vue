@@ -64,6 +64,7 @@
 </template>
 
 <script setup lang="ts">
+import { ComponentPublicInstance, defineComponent, defineEmits, nextTick, reactive, Ref, ref } from 'vue'
 import BaseForm from '../common/BaseForm.vue'
 import { CommonForm, deconstructForm } from 'sfc-common/utils/FormUtils'
 import TextInput from '../common/TextInput.vue'
@@ -167,7 +168,6 @@ defineExpose(formInst)
 </script>
 
 <script lang="ts">
-import { ComponentPublicInstance, defineComponent, defineEmits, nextTick, reactive, Ref, ref } from 'vue'
 
 export default defineComponent({
   name: 'ForgetForm'

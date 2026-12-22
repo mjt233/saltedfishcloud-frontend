@@ -80,10 +80,10 @@
           :loading-manager="lm"
         />
 
-        <!-- 移动端右下角操作按钮，默认为新增菜单，可通过插槽添加自定义操作按钮 -->
-        <div
+        <!-- 移动端右下角操作按钮：通过 FloatingAction 挂载到全局悬浮操作区，由容器统一负责定位与纵向堆叠，避免与 AI 助手悬浮球互相遮挡 -->
+        <FloatingAction
           v-if="isMobile && (showMobileReadmeButton || showMobileAddButton)"
-          class="mobile-floating-action-container"
+          :order="FLOATING_ACTION_ORDER.PAGE"
         >
           <VSlideYReverseTransition>
             <VBtn
@@ -101,7 +101,7 @@
             :ctx="ctx"
             :read-only="readOnly"
           />
-        </div>
+        </FloatingAction>
     
 
         <!-- 文件列表视图本体 -->
@@ -144,14 +144,14 @@
 </template>
 
 <script setup lang="ts">
+import { defineComponent, defineProps, defineEmits, Ref, ref, PropType, onMounted, onUnmounted, reactive, inject, computed, ComponentInstance, ComponentPublicInstance, provide, watch, mergeProps, nextTick } from 'vue'
 const fileExplorerContentRef = ref<HTMLDivElement>()
 const emits = defineEmits<{
   (e: 'update:path', path: string): void
   (e: 'update:fileViewType', fileViewType: FileViewType): void
-
-  /**
-   * 文件被点击（移动端单击或PC端双击）
-   */
+/**
+ * 文件被点击（移动端单击或PC端双击）
+ */
   (e: 'fileClick', file: FileInfo): void
 }>()
 const isMobile = useCheckIsMobile()
@@ -492,7 +492,6 @@ defineExpose({
 <script lang="ts">
 import { getContext, MenuGroup, MenuSubItem } from 'sfc-common/core'
 import { FileInfo, FileListContext } from 'sfc-common/model'
-import { defineComponent, defineProps, defineEmits, Ref, ref, PropType, onMounted, onUnmounted, reactive, inject, computed, ComponentInstance, ComponentPublicInstance, provide, watch, mergeProps, nextTick } from 'vue'
 import { LoadingManager, MethodInterceptor, StringUtils } from 'sfc-common/utils'
 import { createListContext, FileListContextDataSource, useSideSupport } from './createListContext'
 import SfcUtils from 'sfc-common/utils/SfcUtils'
@@ -510,21 +509,11 @@ import ResizeContainer from 'sfc-common/components/layout/ResizeContainer.vue'
 import MarkdownView from '../Markdown/MarkdownView.vue'
 import { useCheckIsMobile } from 'sfc-common/composables/useCheckIsMobile'
 import MobileFloatingAddButton from './MobileFloatingAddButton.vue'
+// 引入全局悬浮操作项组件与排序权重常量：移动端操作按钮统一 Teleport 到全局悬浮操作区，由容器负责右下角定位与纵向堆叠
+import FloatingAction from '../FloatingAction.vue'
+import { FLOATING_ACTION_ORDER } from '../floatingAction'
 
 export default defineComponent({
   name: 'FileExplorer'
 })
 </script>
-
-<style scoped lang="scss">
-.mobile-floating-action-container {
-  position: fixed;
-  right: 16px;
-  bottom: 24px;
-  z-index: 1000;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 16px;
-}
-</style>

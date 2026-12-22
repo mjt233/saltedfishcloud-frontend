@@ -26,6 +26,8 @@
   | ------- | ----- |
   | PathSelector | 选择网盘文件/目录路径 |
   | ProxySelector | 代理配置选择 | 
+  | FloatingAction | 右下角统一悬浮按钮（FAB），按 order 排序防遮挡 |
+- 需要在右下角添加悬浮按钮（FAB）时，必须使用统一的全局悬浮操作区（`FloatingAction` 组件），禁止自行使用 `position: fixed` 定位（会与其它模块悬浮按钮互相遮挡）；插件全局抽屉/弹层需 Teleport 到常驻覆盖层容器。接入方式见 [右下角悬浮操作区（Floating Action）接入指南](./docs/floating-action.md)
 
 ## 通用代码规范
 

@@ -1,13 +1,12 @@
 import SfcUtils from 'sfc-common/utils/SfcUtils'
 import { FileOpenHandler } from '../type'
-
-const handler: FileOpenHandler = {
+export const browserPreviewHandler: FileOpenHandler = {
   
   icon: 'mdi-earth',
   id: 'default',
   matcher: () => true,
   sort: 1,
-  title: '浏览器打开',
+  title: '浏览器预览',
   async action(ctx, file) {
     try {
       const url = ctx.getFileUrl(file)
@@ -21,5 +20,3 @@ const handler: FileOpenHandler = {
     }
   }
 }
-
-export default handler
