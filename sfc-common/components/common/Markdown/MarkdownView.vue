@@ -103,7 +103,7 @@ md.core.ruler.push('replace_img_url', (state) => {
     tokenVisitor(rootToken, token => {
       if (token.tag == 'img') {
         const originSrc = token.attrGet('src')
-        if (!originSrc || originSrc.startsWith('http://') || originSrc.startsWith('https://')) {
+        if (typeof originSrc !== 'string' || !originSrc || originSrc.startsWith('http://') || originSrc.startsWith('https://')) {
           return
         }
 
@@ -127,7 +127,8 @@ md.core.ruler.push('render_href_style', state => {
   state.tokens.forEach(rootToken => tokenVisitor(rootToken, token => {
     if (token.tag == 'a' && token.type == 'link_open') {
       token.attrSet('class', 'link break-text')
-      const href = token.attrGet('href')
+      const rawHref = token.attrGet('href')
+      const href = typeof rawHref === 'string' ? rawHref : null
       const newHref = hrefReplacer(href)
       token.attrSet('href', newHref || '')
 
@@ -330,7 +331,7 @@ watch(() => props.content, () => {
 
 <script lang="ts">
 import highlight from 'highlight.js'
-import MarkdownIt from 'markdown-it'
+import MarkdownIt, { type Token } from 'markdown-it'
 import MarkdownItTaskLists from 'markdown-it-task-lists'
 import 'highlight.js/styles/atom-one-dark.css'
 import { computed, defineComponent, defineProps, defineEmits, Ref, ref, PropType, onMounted, watch, nextTick, inject } from 'vue'
@@ -338,7 +339,6 @@ import SfcUtils from 'sfc-common/utils/SfcUtils'
 import { ImagePreviewer } from '../Previewer'
 import { FileInfo, ResourceRequest } from 'sfc-common/model'
 import { StringUtils } from 'sfc-common'
-import Token from 'markdown-it/lib/token'
 import { ChapterTreeNode as ChapterTreeNode } from './type'
 import API from 'sfc-common/api'
 
