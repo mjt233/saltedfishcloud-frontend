@@ -1,8 +1,8 @@
 import { getContext, type MenuGroup } from 'sfc-common/core'
-import { fileUploadTaskManager, TaskManagerEventListener } from 'sfc-common/core/serivce/FileUpload'
 import type { FileSystemHandler } from 'sfc-common/core/serivce/FileSystemHandler'
-import { type FileListContext, type FileInfo, ProtocolParams } from 'sfc-common/model'
-import { MethodInterceptor } from 'sfc-common/utils'
+import { addFileUploadSuccessListener, type FileUploadSuccessEvent, type FileUploadTarget } from 'sfc-common/core/serivce/FileUploadEvent'
+import { type FileListContext, type FileInfo, type IdType, ProtocolParams } from 'sfc-common/model'
+import { StringUtils } from 'sfc-common/utils'
 import { computed, onMounted, onUnmounted, Ref } from 'vue'
 import { useDocumentFocus } from 'sfc-common/composables/useDocumentFocus'
 
@@ -30,16 +30,147 @@ export interface ListMenuOptions {
   listContext: FileListContext
 }
 
-export function useFileUploadEvent() {
-  const listener = MethodInterceptor.createThrottleProxyFunc(function(e) {
-    console.log(e)
-  } as TaskManagerEventListener, { afterExecute: true })
-  onUnmounted(() => {
-    fileUploadTaskManager.removeEventListener('success', listener)
-  })
+/**
+ * 文件列表目标信息
+ */
+export interface FileListTarget {
+  /**
+   * 当前文件空间/用户 ID
+   */
+  uid?: IdType
+
+  /**
+   * 当前目录路径
+   */
+  path: string
+
+  /**
+   * 当前文件系统协议
+   */
+  protocol?: string
+}
+
+/**
+ * 上传自动刷新选项
+ */
+export interface UploadAutoRefreshOptions {
+  /**
+   * 获取当前文件列表的目标信息
+   */
+  getTarget: () => FileListTarget
+
+  /**
+   * 匹配到相关上传成功后的刷新回调
+   */
+  onUploadSuccess: () => void | Promise<void>
+
+  /**
+   * 防抖延迟（毫秒），默认 300ms
+   */
+  delay?: number
+}
+
+/**
+ * 判断当前文件列表目标是否与上传目标匹配
+ * @param current 当前文件列表目标
+ * @param target 上传目标
+ * @returns 是否匹配
+ */
+function isUploadTargetMatch(current: FileListTarget, target: FileUploadTarget): boolean {
+  // uid 为空时无法匹配；字符串化比较以兼容 number / string
+  if (current.uid == null || target.uid == null) {
+    return false
+  }
+  if (String(current.uid) !== String(target.uid)) {
+    return false
+  }
+  // 协议不同则不属于同一文件系统，避免分享页等被主网盘上传事件误刷新
+  if ((current.protocol || 'main') !== (target.protocol || 'main')) {
+    return false
+  }
+  // 当前浏览路径为上传目标路径本身或其祖先目录时，需要刷新当前列表
+  return StringUtils.isSameOrParentPath(current.path, target.path)
+}
+
+/**
+ * 监听上传成功事件，当上传目标与当前文件列表匹配时自动执行刷新
+ * @param options 自动刷新选项
+ */
+export function useUploadAutoRefresh(options: UploadAutoRefreshOptions) {
+  const delay = options.delay ?? 300
+  let timer: ReturnType<typeof setTimeout> | undefined
+  let pendingTarget: FileUploadTarget | undefined
+  let refreshing = false
+  let pendingRefresh = false
+  let unmounted = false
+  let removeListener: (() => void) | undefined
+
+  /**
+   * 执行刷新，若当前已有刷新任务则标记待执行，避免并发刷新响应乱序覆盖
+   */
+  async function runRefresh() {
+    if (refreshing) {
+      pendingRefresh = true
+      return
+    }
+    refreshing = true
+    try {
+      await options.onUploadSuccess()
+    } catch (err) {
+      console.error('上传完成后刷新文件列表失败', err)
+    } finally {
+      refreshing = false
+      // 刷新期间又有新的上传成功事件且组件尚未卸载时，补执行一次刷新
+      if (pendingRefresh && !unmounted) {
+        pendingRefresh = false
+        void runRefresh()
+      }
+    }
+  }
+
+  /**
+   * 处理上传成功事件，匹配当前列表目标后安排防抖刷新
+   * @param event 上传成功事件
+   */
+  function handleUploadSuccess(event: FileUploadSuccessEvent) {
+    const current = options.getTarget()
+    if (!isUploadTargetMatch(current, event.target)) {
+      return
+    }
+    pendingTarget = event.target
+    if (timer) {
+      clearTimeout(timer)
+    }
+    timer = setTimeout(() => {
+      timer = undefined
+      const target = pendingTarget
+      pendingTarget = undefined
+      if (!target) {
+        return
+      }
+      // 定时器触发时再次校验目标，避免上传后已切换目录仍触发无意义刷新
+      if (!isUploadTargetMatch(options.getTarget(), target)) {
+        return
+      }
+      void runRefresh()
+    }, delay)
+  }
 
   onMounted(() => {
-    fileUploadTaskManager.addEventListener('success', listener)
+    removeListener = addFileUploadSuccessListener(handleUploadSuccess)
+  })
+
+  onUnmounted(() => {
+    unmounted = true
+    if (removeListener) {
+      removeListener()
+      removeListener = undefined
+    }
+    if (timer) {
+      clearTimeout(timer)
+      timer = undefined
+    }
+    pendingTarget = undefined
   })
 }
 

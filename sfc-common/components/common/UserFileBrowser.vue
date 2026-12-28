@@ -130,6 +130,19 @@ const dragOver = (e: DragEvent) => {
     inDragging.value = true
   }
 }
+
+/**
+ * 将拖拽的文件加入上传队列
+ * @param path 文件目标目录路径
+ * @param file 待上传的文件
+ */
+function uploadDroppedFile(path: string, file: File) {
+  // 上传失败由上传任务管理器统一展示错误信息，此处仅避免未处理的 Promise rejection
+  handler.value.uploadDirect(path, file).catch(err => {
+    console.error('上传文件失败', err)
+  })
+}
+
 const dropFinish = async(e: DragEvent) => {
   inDragging.value = false
   if (!props.useDropUpload || readOnly.value || !e.dataTransfer) {
@@ -145,11 +158,11 @@ const dropFinish = async(e: DragEvent) => {
             return
           }
           fileCount++
-          handler.value.uploadDirect(StringUtils.appendPath(props.path, i.relativePath), i.file as File)
+          uploadDroppedFile(StringUtils.appendPath(props.path, i.relativePath), i.file as File)
         }))
       } else {
         fileCount++
-        handler.value.uploadDirect(props.path, item.getAsFile() as File)
+        uploadDroppedFile(props.path, item.getAsFile() as File)
       }
     }
   }

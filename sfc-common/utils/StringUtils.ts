@@ -85,6 +85,39 @@ export namespace StringUtils {
   }
 
   /**
+   * 规范化文件路径：折叠重复斜杠、保证前导斜杠、去除末尾斜杠，空路径视为 /
+   * @param path 原始路径
+   * @returns 规范化后的路径
+   */
+  export function normalizePath(path: string) {
+    let normalized = (path || '').replace(/\/+/g, '/')
+    if (!normalized.startsWith('/')) {
+      normalized = '/' + normalized
+    }
+    if (normalized.length > 1 && normalized.endsWith('/')) {
+      normalized = normalized.slice(0, -1)
+    }
+    return normalized
+  }
+
+  /**
+   * 判断 childPath 是否等于 parentPath 或位于 parentPath 的子目录下
+   * @param parentPath 父路径
+   * @param childPath 子路径
+   * @returns 是否为同一路径或父子路径关系
+   */
+  export function isSameOrParentPath(parentPath: string, childPath: string) {
+    const parent = normalizePath(parentPath)
+    const child = normalizePath(childPath)
+    // 根路径是所有路径的祖先
+    if (parent === '/') {
+      return true
+    }
+    // 按路径段匹配，避免 /a 误匹配 /ab
+    return child === parent || child.startsWith(parent + '/')
+  }
+
+  /**
    * 在一个基础路径上解析一个相对路径，返回解析后的结果。
    * 如：basePath: /a/b/c pattern: ../../123 结果为: /a/123
    * @param basePath 基础路径

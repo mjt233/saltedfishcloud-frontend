@@ -1,5 +1,5 @@
 import type { FileInfo, FileSystemHandler, IdType } from 'sfc-common'
-import { StringUtils } from 'sfc-common'
+import { notifyFileUploadSuccess, StringUtils } from 'sfc-common'
 
 /**
  * 团队空间文件系统处理器。
@@ -114,6 +114,15 @@ export class TeamFileSystemHandler implements FileSystemHandler {
    */
   async uploadDirect(path: string, file: File): Promise<string> {
     await this.utils.request(this.api.file.upload(this.uid, path, file))
+    // 上传成功后通知宿主，供文件列表等监听者自动刷新
+    notifyFileUploadSuccess({
+      target: {
+        uid: this.uid,
+        path,
+        protocol: 'main'
+      },
+      fileName: file.name
+    })
     return StringUtils.appendPath(path, file.name)
   }
 

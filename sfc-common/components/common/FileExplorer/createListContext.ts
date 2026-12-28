@@ -109,7 +109,10 @@ export class FileExplorerModelHandler implements FileListModelHandler {
     const selectFile = await openFileDialog(true)
     for (let i = 0; i < selectFile.length; i++) {
       const file = selectFile[i]
-      handler.uploadDirect(this.source.path, file)
+      // 上传失败由上传任务管理器统一展示错误信息，此处仅避免未处理的 Promise rejection
+      handler.uploadDirect(this.source.path, file).catch(err => {
+        console.error('上传文件失败', err)
+      })
     }
   }
     
@@ -117,14 +120,22 @@ export class FileExplorerModelHandler implements FileListModelHandler {
     const handler = this.source.fileSystemHandler()
     Array.from(await openDirDialog()).forEach(f => {
       const path = StringUtils.appendPath(this.source.path, f.webkitRelativePath.substring(0, f.webkitRelativePath.length - f.name.length))
-      handler.uploadDirect(path, f)
+      handler.uploadDirect(path, f).catch(err => {
+        console.error('上传文件失败', err)
+      })
     })
   }
     
   async refresh() {
     const handler = this.source.fileSystemHandler()
-    const list = await handler.loadList(this.source.path) as FileInfo[]
-    list.forEach(e => e.path = this.source.path)
+    // 记录刷新开始时的路径，避免等待响应期间切换目录导致旧目录数据覆盖新目录
+    const path = this.source.path
+    const list = await handler.loadList(path) as FileInfo[]
+    // 路径已切换时丢弃本次过期刷新结果
+    if (this.source.path !== path) {
+      return list
+    }
+    list.forEach(e => e.path = path)
     this.es.dispatchEvent('refresh', list)
     return list
   }

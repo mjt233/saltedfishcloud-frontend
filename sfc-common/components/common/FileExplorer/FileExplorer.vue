@@ -215,6 +215,18 @@ const ctx = reactive(createListContext(ctxDataSource))
 const sideSupport = ctx.sideSupport
 sideSupport.isEnabled = true
 
+// 监听上传成功事件，上传目标与当前列表匹配时自动刷新列表
+useUploadAutoRefresh({
+  getTarget: () => ({
+    uid: props.uid,
+    path: ctx.path,
+    protocol: ctx.protocol
+  }),
+  onUploadSuccess: async () => {
+    await ctx.modelHandler.refresh()
+  }
+})
+
 // 外部调用了context的文件列表刷新后，重新同步上下文数据源
 ctx.addEventListener('refresh', (fileList: FileInfo[]) => {
   ctxDataSource.fileList = fileList
@@ -497,7 +509,7 @@ import { createListContext, FileListContextDataSource, useSideSupport } from './
 import SfcUtils from 'sfc-common/utils/SfcUtils'
 import FileMenu from '../FileMenu.vue'
 import { FileExplorerViewExpose } from './fileView/baseDefine'
-import { FileExplorerProps, FileViewType, useBackspaceGoBack, useEnterAsClick, useListMenu } from './FileExplorerCore'
+import { FileExplorerProps, FileViewType, useBackspaceGoBack, useEnterAsClick, useListMenu, useUploadAutoRefresh } from './FileExplorerCore'
 import { useAutoComputeHeight } from '../../../composables/useAutoComputeHeight'
 import FileExplorerPath from './FileExplorerPath.vue'
 import FileExplorerToolBar from './FileExplorerToolBar.vue'
