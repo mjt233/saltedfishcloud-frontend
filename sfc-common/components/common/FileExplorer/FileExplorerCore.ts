@@ -1,8 +1,10 @@
 import { getContext, type MenuGroup } from 'sfc-common/core'
 import type { FileSystemHandler } from 'sfc-common/core/serivce/FileSystemHandler'
-import { addFileUploadSuccessListener, type FileUploadSuccessEvent, type FileUploadTarget } from 'sfc-common/core/serivce/FileUploadEvent'
+import type { FileUploadSuccessEvent, FileUploadTarget } from 'sfc-common/core/serivce/FileUploadEvent'
+import { EventNameConstants } from 'sfc-common/core/constans/EventName'
 import { type FileListContext, type FileInfo, type IdType, ProtocolParams } from 'sfc-common/model'
-import { StringUtils } from 'sfc-common/utils'
+import { MethodInterceptor, StringUtils } from 'sfc-common/utils'
+import { useEventBus } from 'sfc-common/composables'
 import { computed, onMounted, onUnmounted, Ref } from 'vue'
 import { useDocumentFocus } from 'sfc-common/composables/useDocumentFocus'
 
@@ -65,7 +67,7 @@ export interface UploadAutoRefreshOptions {
   onUploadSuccess: () => void | Promise<void>
 
   /**
-   * 防抖延迟（毫秒），默认 300ms
+   * 刷新节流延迟（毫秒），默认 300ms
    */
   delay?: number
 }
@@ -98,12 +100,10 @@ function isUploadTargetMatch(current: FileListTarget, target: FileUploadTarget):
  */
 export function useUploadAutoRefresh(options: UploadAutoRefreshOptions) {
   const delay = options.delay ?? 300
-  let timer: ReturnType<typeof setTimeout> | undefined
   let pendingTarget: FileUploadTarget | undefined
   let refreshing = false
   let pendingRefresh = false
   let unmounted = false
-  let removeListener: (() => void) | undefined
 
   /**
    * 执行刷新，若当前已有刷新任务则标记待执行，避免并发刷新响应乱序覆盖
@@ -129,7 +129,32 @@ export function useUploadAutoRefresh(options: UploadAutoRefreshOptions) {
   }
 
   /**
-   * 处理上传成功事件，匹配当前列表目标后安排防抖刷新
+   * 执行一次刷新触发，校验当前列表目标仍与最近一次上传目标匹配
+   */
+  function triggerRefresh() {
+    if (unmounted) {
+      return
+    }
+    const target = pendingTarget
+    pendingTarget = undefined
+    if (!target) {
+      return
+    }
+    // 执行时再次校验目标，避免上传后已切换目录仍触发无意义刷新
+    if (!isUploadTargetMatch(options.getTarget(), target)) {
+      return
+    }
+    void runRefresh()
+  }
+
+  // 使用节流触发刷新：批量上传期间按固定间隔持续刷新，afterExecute 确保最后一次上传后仍会刷新
+  const throttledTriggerRefresh = MethodInterceptor.createThrottleProxyFunc(triggerRefresh, {
+    delay,
+    afterExecute: true
+  })
+
+  /**
+   * 处理上传成功事件，匹配当前列表目标后节流触发刷新
    * @param event 上传成功事件
    */
   function handleUploadSuccess(event: FileUploadSuccessEvent) {
@@ -138,38 +163,16 @@ export function useUploadAutoRefresh(options: UploadAutoRefreshOptions) {
       return
     }
     pendingTarget = event.target
-    if (timer) {
-      clearTimeout(timer)
-    }
-    timer = setTimeout(() => {
-      timer = undefined
-      const target = pendingTarget
-      pendingTarget = undefined
-      if (!target) {
-        return
-      }
-      // 定时器触发时再次校验目标，避免上传后已切换目录仍触发无意义刷新
-      if (!isUploadTargetMatch(options.getTarget(), target)) {
-        return
-      }
-      void runRefresh()
-    }, delay)
+    throttledTriggerRefresh()
   }
 
-  onMounted(() => {
-    removeListener = addFileUploadSuccessListener(handleUploadSuccess)
+  // 通过 useEventBus 订阅上传成功事件，组件卸载时由组合函数自动清理监听
+  useEventBus({
+    [EventNameConstants.FILE_UPLOAD_SUCCESS]: handleUploadSuccess
   })
 
   onUnmounted(() => {
     unmounted = true
-    if (removeListener) {
-      removeListener()
-      removeListener = undefined
-    }
-    if (timer) {
-      clearTimeout(timer)
-      timer = undefined
-    }
     pendingTarget = undefined
   })
 }
