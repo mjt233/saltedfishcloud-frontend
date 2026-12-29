@@ -12,6 +12,11 @@ export namespace EventNameConstants {
   export const REFRESH_FILE_LIST = 'refresh-file-list'
 
   /**
+   * 文件上传成功
+   */
+  export const FILE_UPLOAD_SUCCESS = 'file-upload-success'
+
+  /**
    * 路由切换
    */
   export const ROUTE_CHANGE = 'route-change'

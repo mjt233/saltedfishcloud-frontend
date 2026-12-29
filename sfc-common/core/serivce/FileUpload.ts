@@ -9,6 +9,7 @@ import { reactive } from 'vue'
 import * as FileUtils from 'sfc-common/utils/FileUtils'
 import { BreakPointTaskMetaData, IdType, ResourceRequest } from 'sfc-common'
 import qs from 'qs'
+import { notifyFileUploadSuccess, type FileUploadTarget } from './FileUploadEvent'
 
 export type FileUploadStatus = 'wait' | 'digest' | 'upload' | 'success' | 'failed' | 'pause' | 'interrupt'
 export type UploadType = 'public' | 'private'
@@ -57,6 +58,11 @@ export interface FileUploadInfo {
    * 文件md5
    */
   md5: string
+
+  /**
+   * 上传目标信息（用于上传完成后通知文件列表刷新等场景）
+   */
+  target?: FileUploadTarget
 
   /**
    * 其他自定义属性
@@ -214,6 +220,11 @@ export interface ExecutorOption {
   digestHandler?: DigestHandler
 
   /**
+   * 上传目标信息（用于上传完成后通知文件列表刷新等场景）
+   */
+  target?: FileUploadTarget
+
+  /**
    * 其他属性
    */
   otherAttr?: any
@@ -237,7 +248,7 @@ export abstract class CommonFileUploadExecutor implements FileUploadExecutor {
    * 构造文件上传执行器
    */
   constructor(opt: ExecutorOption) {
-    const {config, file, alias, type, otherAttr} = opt
+    const {config, file, alias, type, otherAttr, target} = opt
     this.opt = opt
     this.config = config
     this.file = file
@@ -254,6 +265,7 @@ export abstract class CommonFileUploadExecutor implements FileUploadExecutor {
       endDate: new Date,
       type: type,
       md5: '',
+      target: target,
       otherAttr: otherAttr
     })
   }
@@ -380,6 +392,13 @@ export abstract class CommonFileUploadExecutor implements FileUploadExecutor {
    */
   protected handleSuccessEvent(param?: any) {
     this.uploadInfo.status = 'success'
+    // 上传成功后通知外部监听者（如文件列表刷新），目标信息由创建上传执行器时传入
+    if (this.uploadInfo.target) {
+      notifyFileUploadSuccess({
+        target: { ...this.uploadInfo.target },
+        fileName: this.uploadInfo.alias || this.uploadInfo.file?.name
+      })
+    }
     SfcUtils.batchInvokeFunction(this.successHandler, param)
   }
 
@@ -474,12 +493,20 @@ const DiskFileUploadService: FileUploadService = {
         return 'continue'
       }
     }
+    // 本次上传的目标信息，供上传成功后通知文件列表等消费者使用
+    const uploadTarget: FileUploadTarget = {
+      uid,
+      path,
+      protocol: 'main'
+    }
+
     function directUploadToDisk(): FileUploadExecutor {
       const config = API.file.upload(uid, path, file, '')
       return new DirectFileUploadExecutor({
         file,
         config,
         type: uid == 0 ? 'public' : 'private',
+        target: uploadTarget,
         otherAttr: {
           uid,
           path
@@ -494,6 +521,7 @@ const DiskFileUploadService: FileUploadService = {
         file,
         config,
         type: uid == 0 ? 'public' : 'private',
+        target: uploadTarget,
         otherAttr: {
           uid,
           path
